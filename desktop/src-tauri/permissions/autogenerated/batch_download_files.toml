@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-batch-download-files"
+description = "Enables the batch_download_files command without any pre-configured scope."
+commands.allow = ["batch_download_files"]
+
+[[permission]]
+identifier = "deny-batch-download-files"
+description = "Denies the batch_download_files command without any pre-configured scope."
+commands.deny = ["batch_download_files"]

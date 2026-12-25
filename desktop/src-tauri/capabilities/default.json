@@ -1,0 +1,34 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "仅允许线上大趴菜域名调用桌面端受控 IPC 命令",
+  "windows": ["main"],
+  "remote": {
+    "urls": [
+      "https://canvas.dapacai.com/*",
+      "https://video.dapacai.com/*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "notification:default",
+    "opener:default",
+    "allow-desktop-info",
+    "allow-detect-jianying-draft-root",
+    "allow-default-auto-save-dir",
+    "allow-pick-directory",
+    "allow-open-path",
+    "allow-reveal-in-folder",
+    "allow-save-single-file",
+    "allow-save-bytes-file",
+    "allow-import-jianying-draft",
+    "allow-import-asset-package",
+    "allow-batch-download-files",
+    "allow-resolve-local-media",
+    "allow-cache-remote-media"
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resolve-local-media"
+description = "Enables the resolve_local_media command without any pre-configured scope."
+commands.allow = ["resolve_local_media"]
+
+[[permission]]
+identifier = "deny-resolve-local-media"
+description = "Denies the resolve_local_media command without any pre-configured scope."
+commands.deny = ["resolve_local_media"]

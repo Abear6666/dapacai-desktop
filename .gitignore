@@ -1,0 +1,5 @@
+node_modules/
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop-mac-dist/
+.DS_Store

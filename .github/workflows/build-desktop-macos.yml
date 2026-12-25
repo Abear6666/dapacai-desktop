@@ -1,0 +1,165 @@
+name: Build Desktop macOS (DMG)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "macOS 目标架构（默认 universal 通用包，M 芯片 + Intel 通吃）"
+        required: false
+        default: "universal-apple-darwin"
+        type: choice
+        options:
+          - universal-apple-darwin
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+  push:
+    tags:
+      - "desktop-mac-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos:
+    name: Build macOS DMG (${{ inputs.target || 'universal-apple-darwin' }})
+    runs-on: macos-latest
+    env:
+      CI: "true"
+      TARGET_TRIPLE: ${{ inputs.target || 'universal-apple-darwin' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust toolchain (arm64 + x64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop/src-tauri -> target"
+
+      - name: Run Rust unit tests on macOS
+        working-directory: desktop/src-tauri
+        run: cargo test
+
+      - name: Install desktop Tauri CLI dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Build macOS DMG bundle
+        working-directory: desktop
+        env:
+          SIGN_CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          SIGN_CERT_PWD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          NOTARY_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${SIGN_CERT:-}" ]]; then
+            export APPLE_CERTIFICATE="$SIGN_CERT"
+            export APPLE_CERTIFICATE_PASSWORD="${SIGN_CERT_PWD:-}"
+            export APPLE_SIGNING_IDENTITY="${SIGN_IDENTITY:-}"
+            if [[ -n "${NOTARY_APPLE_ID:-}" && -n "${NOTARY_APPLE_PASSWORD:-}" && -n "${NOTARY_TEAM_ID:-}" ]]; then
+              export APPLE_ID="$NOTARY_APPLE_ID"
+              export APPLE_PASSWORD="$NOTARY_APPLE_PASSWORD"
+              export APPLE_TEAM_ID="$NOTARY_TEAM_ID"
+            fi
+            echo "Apple signing credentials detected: building signed macOS bundle."
+          else
+            echo "No APPLE_CERTIFICATE secret configured: building unsigned internal test DMG."
+          fi
+
+          npx tauri build --target "$TARGET_TRIPLE" --bundles dmg --ci
+
+      - name: Verify DMG contents & prepare release metadata
+        id: pack
+        shell: bash
+        env:
+          HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
+          DMG_DIR="desktop/src-tauri/target/${TARGET_TRIPLE}/release/bundle/dmg"
+          DMG_FILE="$(find "$DMG_DIR" -maxdepth 1 -name '*.dmg' -print -quit)"
+          if [[ -z "$DMG_FILE" || ! -f "$DMG_FILE" ]]; then
+            echo "DMG not found under $DMG_DIR" >&2
+            ls -la "$DMG_DIR" || true
+            exit 1
+          fi
+
+          case "$TARGET_TRIPLE" in
+            universal-apple-darwin) ARCH_LABEL="universal" ;;
+            aarch64-apple-darwin) ARCH_LABEL="arm64" ;;
+            x86_64-apple-darwin) ARCH_LABEL="x64" ;;
+            *) ARCH_LABEL="$TARGET_TRIPLE" ;;
+          esac
+
+          OUT_DIR="desktop-mac-dist"
+          mkdir -p "$OUT_DIR"
+          OUT_NAME="dapacai-macos-${VERSION}-${ARCH_LABEL}.dmg"
+          cp "$DMG_FILE" "${OUT_DIR}/${OUT_NAME}"
+
+          # 挂载 DMG 核验 .app 与二进制架构切片（确保 universal 同时包含 arm64 + x86_64）
+          MOUNT_DIR="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_DIR" "${OUT_DIR}/${OUT_NAME}"
+          trap 'hdiutil detach "$MOUNT_DIR" -quiet || true' EXIT
+          APP_BIN="$(find "$MOUNT_DIR" -maxdepth 4 -path '*.app/Contents/MacOS/dapacai' -print -quit)"
+          if [[ -z "$APP_BIN" || ! -x "$APP_BIN" ]]; then
+            echo "App binary not found inside DMG!" >&2
+            ls -la "$MOUNT_DIR"
+            exit 1
+          fi
+          LIPO_INFO="$(lipo -info "$APP_BIN")"
+          echo "Verified binary architectures: $LIPO_INFO"
+          if [[ "$TARGET_TRIPLE" == "universal-apple-darwin" ]]; then
+            [[ "$LIPO_INFO" == *"arm64"* && "$LIPO_INFO" == *"x86_64"* ]] || {
+              echo "Expected universal (arm64 + x86_64), got: $LIPO_INFO" >&2
+              exit 1
+            }
+          fi
+          hdiutil detach "$MOUNT_DIR" -quiet
+          trap - EXIT
+
+          SIZE_BYTES="$(stat -f%z "${OUT_DIR}/${OUT_NAME}")"
+          SHA256="$(shasum -a 256 "${OUT_DIR}/${OUT_NAME}" | awk '{print $1}')"
+          UPDATED_AT="$(date -u +%Y-%m-%d)"
+          node -e '
+            const fs = require("fs");
+            const payload = {
+              version: process.argv[1],
+              fileName: process.argv[2],
+              arch: process.argv[3],
+              target: process.argv[4],
+              sizeBytes: Number(process.argv[5]),
+              sha256: process.argv[6],
+              signed: process.argv[7] === "true",
+              updatedAt: process.argv[8],
+            };
+            fs.writeFileSync(process.argv[9], JSON.stringify(payload, null, 2) + "\n");
+          ' "$VERSION" "$OUT_NAME" "$ARCH_LABEL" "$TARGET_TRIPLE" "$SIZE_BYTES" "$SHA256" "${HAS_APPLE_CERT:-false}" "$UPDATED_AT" "${OUT_DIR}/version-macos.json"
+
+          ls -lh "$OUT_DIR"
+          cat "${OUT_DIR}/version-macos.json"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "file_name=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "arch=${ARCH_LABEL}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dapacai-macos-${{ steps.pack.outputs.version }}-${{ steps.pack.outputs.arch }}
+          path: desktop-mac-dist/
+          retention-days: 30

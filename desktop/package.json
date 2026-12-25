@@ -1,0 +1,15 @@
+{
+  "name": "dapacai-desktop",
+  "version": "0.1.6",
+  "private": true,
+  "description": "大趴菜桌面端（Tauri 2 瘦壳 + 直连 canvas.dapacai.com + 本地剪映草稿写入/批量下载）",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:mac": "tauri build --target universal-apple-darwin --bundles dmg"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

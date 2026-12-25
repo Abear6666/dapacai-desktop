@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-default-auto-save-dir"
+description = "Enables the default_auto_save_dir command without any pre-configured scope."
+commands.allow = ["default_auto_save_dir"]
+
+[[permission]]
+identifier = "deny-default-auto-save-dir"
+description = "Denies the default_auto_save_dir command without any pre-configured scope."
+commands.deny = ["default_auto_save_dir"]

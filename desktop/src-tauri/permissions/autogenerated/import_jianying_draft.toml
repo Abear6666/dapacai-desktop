@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-jianying-draft"
+description = "Enables the import_jianying_draft command without any pre-configured scope."
+commands.allow = ["import_jianying_draft"]
+
+[[permission]]
+identifier = "deny-import-jianying-draft"
+description = "Denies the import_jianying_draft command without any pre-configured scope."
+commands.deny = ["import_jianying_draft"]
